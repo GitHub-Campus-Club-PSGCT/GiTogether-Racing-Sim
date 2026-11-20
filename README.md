@@ -107,7 +107,7 @@ car-project/
 │   │   └── Scenery/          grandstands, pits, gantry, trees, signage
 │   └── hud/                  HUD, menus, styles
 ├── scripts/                  asset pipeline + screenshot tool
-├── public/assets/            web-ready textures, sky, trees, car
+├── public/racing/            web-ready textures, sky, trees, car (+ npc.glb)
 └── assets-src/               source car model (not served)
 ```
 
@@ -239,7 +239,8 @@ You only need these if you change the source assets.
 | --- | --- |
 | `fetch-assets.mjs` | Downloads the CC0 textures and sky from Poly Haven, converts them to WebP, and measures the sun's direction from the HDRI |
 | `bake-impostors.mjs` | Downloads two CC0 tree models and renders them from 8 angles into albedo + normal atlases (needs `npm run dev` running) |
-| `prepare-car.mjs` | Builds `public/assets/car/hero.glb` from the source model: separates the wheels (including the parts that steer with them), applies our own livery, compresses it (40 MB → 4.9 MB) |
+| `prepare-car.mjs` | Builds `public/racing/car/hero.glb` from the source model: separates the wheels (including the parts that steer with them), applies our own livery, compresses it (40 MB → 4.9 MB) |
+| `npc-car.mjs` | Builds `public/racing/car/npc.glb`, a light copy of the hero car (about 51k triangles instead of 258k, geometry only) for the other cars on track |
 | `shots.mjs` | Takes screenshots around the circuit with Playwright and reports fps and draw calls (needs `npm run dev` running) |
 | `track-profile.mjs` | Prints the circuit's height, corner radius, racing-line offset, gradient and speed plan along a stretch, e.g. `node scripts/track-profile.mjs 560 900 20`. Use it when editing the circuit |
 

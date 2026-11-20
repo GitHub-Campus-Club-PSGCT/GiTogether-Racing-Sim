@@ -269,8 +269,9 @@ export function projectToTrack(x, z, hint = -1) {
   const longitudinalDist = rx * tan.x + rz * tan.z;
   const tanH = Math.max(Math.hypot(tan.x, tan.z), 1e-6);
   const grade = GRADE[bestIdx];
-  // Road height under (x, z): the cross-section is flat (no banking).
-  const height = pt.y + (longitudinalDist / tanH) * grade;
+  // Road height under (x, z): along the slope, plus the cross-fall where the corner is banked (crossOffset).
+  const slope = slopeBetween(bestIdx, longitudinalDist);
+  const height = pt.y + (longitudinalDist / tanH) * grade + offsetFor(slope, lateralDist);
 
   const rawU = bestIdx / N_SAMPLES + longitudinalDist / CIRCUIT_LENGTH;
   const uNorm = ((rawU % 1) + 1) % 1;
@@ -301,6 +302,7 @@ export function projectToTrack(x, z, hint = -1) {
     surface,
     height,
     grade,
+    bank: bankFor(slope, lateralDist),
     verticalCurvature: VERTICAL_CURVATURE[bestIdx],
   };
 }
@@ -351,6 +353,90 @@ for (let i = 0; i < N_SAMPLES; i++) {
   rawCurvature[i] = d / SAMPLE_SPACING;
 }
 export const CURVATURE = boxSmooth(rawCurvature, 6);
+
+// ---- Banked corners ----
+// Where the road leans into the corner: the outside edge raised, pivoting about the centreline (so the centreline
+// height, the grades and the start straight are untouched). `from`/`to` = metres along the lap of full bank, with
+// BANK_RAMP_M of twist in and out. The lean always goes toward the inside of that corner.
+// Eau Rouge, the hairpin and the chicanes stay flat (the speed plan tests pin them).
+export const BANKED_CORNERS = [
+  { name: "Infield left", from: 3356, to: 3512, deg: 12 },
+  { name: "Back-straight right", from: 3656, to: 3812, deg: 8 },
+];
+export const BANK_RAMP_M = 80; // long and eased (smootherstep), like a real spiral transition: no felt twist
+// Cross-section: the full lean across the road and kerbs, half of it on the runoff, the barrier and what's beyond it
+// sit at the runoff's outer height, and from 24 m out the lean fades away by 48 m (the terrain blends from there).
+const BANK_ROAD = HALF_WIDTH + KERB_WIDTH; // 8.2 m
+const BANK_HOLD = 24;
+const BANK_FADE = 48;
+
+/** Rise per metre to the LEFT of the road at each sample (0 where it's flat). */
+export const BANK_SLOPE = (() => {
+  const out = new Float32Array(N_SAMPLES);
+  // Each corner's twist is added on, so two banked corners close together (the S) blend into one smooth twist.
+  const lean_ = new Float32Array(N_SAMPLES);
+  for (const c of BANKED_CORNERS) {
+    const mid = Math.round(((c.from + c.to) / 2) / SAMPLE_SPACING);
+    const lean = -Math.sign(CURVATURE[wrapIndex(mid)]) * Math.tan((c.deg * Math.PI) / 180);
+    for (let m = c.from - BANK_RAMP_M; m <= c.to + BANK_RAMP_M; m += SAMPLE_SPACING / 2) {
+      const i = wrapIndex(Math.round(m / SAMPLE_SPACING));
+      const edge = m < c.from ? (m - (c.from - BANK_RAMP_M)) / BANK_RAMP_M : m > c.to ? (c.to + BANK_RAMP_M - m) / BANK_RAMP_M : 1;
+      const k = Math.min(1, Math.max(0, edge));
+      lean_[i] = Math.max(lean_[i], k * k * k * (k * (k * 6 - 15) + 10)); // smootherstep: the roll rate eases too
+    }
+    for (let i = 0; i < N_SAMPLES; i++) if (lean_[i]) out[i] += lean * lean_[i];
+    lean_.fill(0);
+  }
+  return out;
+})();
+
+/** Height of the banked surface above the flat cross-section, `lat` metres left (+) of the centreline at sample idx. */
+export function crossOffset(idx, lat) {
+  return offsetFor(BANK_SLOPE[idx], lat);
+}
+
+// Between samples the lean is blended (projectToTrack), exactly like the road mesh's faces between its vertex rows,
+// so the car never feels a step every 1.25 m where the road twists.
+function slopeBetween(idx, along) {
+  const j = along >= 0 ? (idx + 1) % N_SAMPLES : (idx - 1 + N_SAMPLES) % N_SAMPLES;
+  const f = Math.min(1, Math.abs(along) / SAMPLE_SPACING);
+  return BANK_SLOPE[idx] + (BANK_SLOPE[j] - BANK_SLOPE[idx]) * f;
+}
+
+function offsetFor(slope, lat) {
+  if (!slope) return 0;
+  const a = Math.abs(lat);
+  const along = a <= BANK_ROAD ? a : a <= BARRIER_OFFSET ? BANK_ROAD + (a - BANK_ROAD) * 0.5 : BANK_ROAD + (BARRIER_OFFSET - BANK_ROAD) * 0.5;
+  const fade = a <= BANK_HOLD ? 1 : a >= BANK_FADE ? 0 : 1 - (a - BANK_HOLD) / (BANK_FADE - BANK_HOLD);
+  return Math.sign(lat) * along * slope * fade;
+}
+
+/**
+ * How a car sitting on the road at projection `proj` with heading `yaw` is tilted: pitch (nose up +, from the slope
+ * and, angled across a banking, its lean) and roll (rad, for rotation.z in "YXZ" order: + = right side up).
+ */
+export function surfaceTilt(proj, yaw) {
+  const t = proj.tangent;
+  const n = proj.normal;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const along = (fx * t.x + fz * t.z) / (Math.hypot(t.x, t.z) || 1);
+  const bank = proj.bank ?? 0;
+  if (!bank) return { pitch: Math.atan((proj.grade ?? 0) * along), roll: 0 };
+  const across = -Math.cos(yaw) * n.x + Math.sin(yaw) * n.z; // the car's left vs the road's left
+  const lengthways = fx * n.x + fz * n.z;
+  return { pitch: Math.atan((proj.grade ?? 0) * along) + bank * lengthways, roll: -bank * across };
+}
+
+/** Lean of the surface (rad, + = left side up) at that point: what the car sits on and the tyres push against. */
+export function crossBank(idx, lat) {
+  return bankFor(BANK_SLOPE[idx], lat);
+}
+
+function bankFor(slope, lat) {
+  if (!slope) return 0;
+  const a = Math.abs(lat);
+  return Math.atan(slope * (a <= BANK_ROAD ? 1 : a <= BARRIER_OFFSET ? 0.5 : 0));
+}
 
 // Rate of change of gradient (1/m): negative over crests, positive in dips.
 export const VERTICAL_CURVATURE = boxSmooth(
@@ -546,7 +632,7 @@ function buildRibbon({ profile, facing, uv, attrs = {}, include = () => true, sh
     for (let c = 0; c < cols; c++) {
       const [base, h] = profile[c];
       const lat = base + shift(idx);
-      positions.push(p.x + n.x * lat, p.y + h, p.z + n.z * lat);
+      positions.push(p.x + n.x * lat, p.y + h + crossOffset(idx, lat), p.z + n.z * lat);
       uvs.push(...uv({ lat, h, along, col: c, x: p.x + n.x * lat, z: p.z + n.z * lat }));
       for (const [k, a] of Object.entries(attrs)) {
         const v = a.value({ idx, lat, h, col: c });
@@ -601,7 +687,10 @@ const UP = () => ({ x: 0, y: 1, z: 0 });
  * Builds all track-surface geometry: asphalt with racing-line data, kerbs
  * (corners only), runoff with surface weights, edge lines, barriers and fencing.
  */
-export function createCircuitGeometries() {
+export function createCircuitGeometries({ leftGap = null } = {}) {
+  // leftGap (optional): per-sample mask where the left barrier and fence are left out
+  // (the pit entry / exit road runs through there; see pitLane.js PIT_BARRIER_GAP).
+  const open = (side, i) => side === 1 && leftGap && (leftGap[i] || leftGap[(i + 1) % N_SAMPLES]);
   // Asphalt: 1 m lateral subdivisions so the racing line can be shaded per vertex.
   const roadProfile = [];
   for (let k = 0; k <= 14; k++) roadProfile.push([-HALF_WIDTH + k, 0.02]);
@@ -662,6 +751,7 @@ export function createCircuitGeometries() {
         profile,
         facing: facingFn,
         uv: ({ along, h, lat }) => [along / 2.4, (h + Math.abs(lat) - b) / 2.4],
+        include: (i) => !open(side, i),
       });
     const inward = (i) => ({ x: -side * normals[i].x, y: 0, z: -side * normals[i].z });
     const outward = (i) => ({ x: side * normals[i].x, y: 0, z: side * normals[i].z });
@@ -679,7 +769,7 @@ export function createCircuitGeometries() {
       profile: [[side * (BARRIER_OFFSET + 0.2), BARRIER_HEIGHT], [side * (BARRIER_OFFSET + 0.2), BARRIER_HEIGHT + FENCE_HEIGHT]],
       facing: (i) => ({ x: -side * normals[i].x, y: 0, z: -side * normals[i].z }),
       uv: ({ along, h }) => [along, h],
-      include: (i) => FENCE_MASK[sideIdx][i] && FENCE_MASK[sideIdx][(i + 1) % N_SAMPLES],
+      include: (i) => FENCE_MASK[sideIdx][i] && FENCE_MASK[sideIdx][(i + 1) % N_SAMPLES] && !open(side, i),
     }),
   );
 
@@ -714,7 +804,7 @@ export function samplePlacements(spacingMeters, sideIdx, offset, mask = () => tr
     const n = normals[i];
     out.push({
       idx: i,
-      y: p.y,
+      y: p.y + crossOffset(i, side * offset),
       x: p.x + n.x * side * offset,
       z: p.z + n.z * side * offset,
       yaw: Math.atan2(-tangents[i].x, -tangents[i].z),

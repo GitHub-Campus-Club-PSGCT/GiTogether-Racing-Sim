@@ -10,8 +10,10 @@ import {
   SAMPLE_COUNT,
   SAMPLE_SPACING,
   START_CONFIG,
+  crossOffset,
   projectToTrack,
 } from "../../circuitDefinition";
+import { nearPitRoad } from "../../pitLane";
 
 export const CLEARANCE = BARRIER_OFFSET + BARRIER_THICKNESS + 1.5;
 
@@ -41,7 +43,8 @@ export function placeAlongTrack(u, lateral, { length = 0, depth = 0 } = {}) {
   const centre = p.clone().addScaledVector(n, lateral).addScaledVector(toward, -depth / 2);
   return {
     x: centre.x,
-    y: p.y,
+    // On a banked corner the ground beside the track is raised (outside) or lowered (inside) with it.
+    y: p.y + crossOffset(Math.round(uu * SAMPLE_COUNT) % SAMPLE_COUNT, lateral),
     z: centre.z,
     rotY: Math.atan2(toward.x, toward.z),
     // Rotation that faces oncoming traffic (local +Z points against the direction of travel).
@@ -112,10 +115,12 @@ const straightZ = START_CONFIG.z;
 export const PIT = {
   laneFront: straightZ - BARRIER_OFFSET - BARRIER_THICKNESS, // z of the barrier back face
   laneBack: straightZ - 26, // z of the building front
-  xStart: -44,
+  xStart: -68,
   xEnd: 92,
-  building: { x: 22, z: straightZ - 26 - 8, rotY: 0, length: 120, depth: 16 },
-  control: { x: -50, z: straightZ - 26 - 9, rotY: 0, length: 14, depth: 14 },
+  // Ten 12 m garages from x -62; the first five are before the start line (x 0), one per grid slot (pitLane.js).
+  building: { x: -2, z: straightZ - 26 - 8, rotY: 0, length: 120, depth: 16 },
+  // Race control stands after the garages, past the line.
+  control: { x: 67, z: straightZ - 26 - 9, rotY: 0, length: 14, depth: 14 },
   paddock: { xMin: -62, xMax: 100, zMin: 22, zMax: straightZ - 42 },
 };
 export const MOTORHOMES = (() => {
@@ -139,11 +144,16 @@ export const BRAKE_BOARDS = (() => {
     // Corner entry: curvature crosses 1/70 m⁻¹ going up.
     if (k[i] > 1 / 70 && prev <= 1 / 70) {
       const sign = Math.sign(CURVATURE[i]);
-      for (const d of [150, 100, 50]) {
-        const idx = (i - Math.round(d / SAMPLE_SPACING) + SAMPLE_COUNT) % SAMPLE_COUNT;
-        // Boards go on the outside of the coming corner.
-        boards.push({ distance: d, ...placeAlongTrack(idx / SAMPLE_COUNT, -sign * (BARRIER_OFFSET + 2.2)) });
-      }
+      // Boards go on the outside of the coming corner, unless that side is the pit
+      // road (turn 1): then the whole set moves to the other side.
+      const set = (side) =>
+        [150, 100, 50].map((d) => {
+          const idx = (i - Math.round(d / SAMPLE_SPACING) + SAMPLE_COUNT) % SAMPLE_COUNT;
+          return { distance: d, ...placeAlongTrack(idx / SAMPLE_COUNT, side * (BARRIER_OFFSET + 2.2)) };
+        });
+      let three = set(-sign);
+      if (three.some((b) => nearPitRoad(b.x, b.z, 2.5))) three = set(sign);
+      boards.push(...three);
     }
   }
   return boards;
@@ -188,7 +198,7 @@ export function inExclusion(x, z, pad = PAD) {
   return false;
 }
 
-export const FLOODLIGHTS = spaced(44, (i) => (i % 2 ? 1 : -1) * (BARRIER_OFFSET + 7), (p) => !inExclusion(p.x, p.z, 3));
-export const MARSHAL_POSTS = spaced(20, () => -(BARRIER_OFFSET + 3.2), (p) => !inExclusion(p.x, p.z, 2));
+export const FLOODLIGHTS = spaced(44, (i) => (i % 2 ? 1 : -1) * (BARRIER_OFFSET + 7), (p) => !inExclusion(p.x, p.z, 3) && !nearPitRoad(p.x, p.z, 3));
+export const MARSHAL_POSTS = spaced(20, () => -(BARRIER_OFFSET + 3.2), (p) => !inExclusion(p.x, p.z, 2) && !nearPitRoad(p.x, p.z, 2));
 
 // Trees are placed in scene/world/worldBuild.js (built off the main thread).

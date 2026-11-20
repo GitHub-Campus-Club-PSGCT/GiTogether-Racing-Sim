@@ -9,7 +9,7 @@ import sharp from "sharp";
 const UA = { "User-Agent": "asset-fetch" };
 const TREES = ["island_tree_01", "tree_small_02"];
 const RAW = "assets-src/downloads/models";
-const OUT = "public/assets/trees";
+const OUT = "public/racing/trees";
 const FRAME = 512;
 const base = process.argv[2] ?? "http://localhost:5173";
 

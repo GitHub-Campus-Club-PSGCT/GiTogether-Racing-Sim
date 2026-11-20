@@ -1,5 +1,5 @@
 // Download CC0 textures + HDRI from Poly Haven and convert them for the web.
-// Raw downloads go to assets-src/downloads (gitignored); web-ready files to public/assets.
+// Raw downloads go to assets-src/downloads (gitignored); web-ready files to public/racing.
 // Usage: node scripts/fetch-assets.mjs
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import sharp from "sharp";
 
 const UA = { "User-Agent": "asset-fetch" };
 const RAW = "assets-src/downloads";
-const OUT = "public/assets";
+const OUT = "public/racing";
 
 const TEXTURES = [
   // [polyhaven id, local name, resolution, output px]

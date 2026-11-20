@@ -38,11 +38,16 @@ export function stepKeyboardSteer(current, target, dt, rate) {
   return current + Math.sign(diff) * Math.min(Math.abs(diff), r * dt);
 }
 
-export function createInput() {
+/**
+ * opts.isLocked(): true while the page has its own inputs up (the pit question). Keys are then
+ * ignored and not swallowed (no preventDefault), so typing in an editor works normally.
+ */
+export function createInput({ isLocked = () => false } = {}) {
   const keys = Object.create(null);
   const state = { throttle: 0, brake: 0, steer: 0, boost: false, usingPad: false };
 
   const down = (e) => {
+    if (isLocked()) return;
     const key = e.key.toLowerCase();
     if (key.startsWith("arrow") || key === " ") e.preventDefault();
     keys[key] = true;
@@ -97,6 +102,7 @@ export function createInput() {
         return state;
       }
       state.usingPad = false;
+      if (isLocked()) clear();
       const target = ((held(KEY.left) ? 1 : 0) - (held(KEY.right) ? 1 : 0)) * feel.scale;
       state.steer = stepKeyboardSteer(state.steer, target, dt, feel.rate);
       const ramp = (cur, on, up, downRate) =>

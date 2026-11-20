@@ -110,17 +110,27 @@ export function brandStripTexture(h = 128) {
   }, true);
 }
 
-export function teamTexture(team, index = 0) {
+// Garage fascia. `label` (optional) replaces "GARAGE 0n": the player's team name on their own garage.
+// Garage fascia. label = a real team's name: yellow for the player's own garage, or in the team's livery colours
+// (colors = { base, accent }) for the other teams in a lobby finale.
+const isLight = (hex) => {
+  const n = parseInt(String(hex).slice(1), 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 150;
+};
+export function teamTexture(team, index = 0, label = null, colors = null) {
   return canvasTexture(1024, 128, (g, w, h) => {
-    g.fillStyle = team.color;
+    const base = colors ? colors.base : label ? "#ffd23f" : team.color;
+    g.fillStyle = base;
     g.fillRect(0, 0, w, h);
-    g.fillStyle = team.accent;
+    g.fillStyle = colors ? colors.accent : label ? "#0c1016" : team.accent;
     g.fillRect(0, h * 0.82, w, h * 0.18);
     g.textBaseline = "middle";
     g.textAlign = "center";
-    g.fillStyle = team.color === "#eef0f2" || team.color === "#d9dde2" ? "#20262f" : "#ffffff";
-    g.font = `800 ${Math.round(h * 0.42)}px Arial, sans-serif`;
-    g.fillText(`GARAGE ${String(index + 1).padStart(2, "0")}`, w / 2, h * 0.42);
+    g.fillStyle = label && !colors ? "#0c1016" : isLight(base) ? "#20262f" : "#ffffff";
+    const text = label ? String(label).toUpperCase().slice(0, 28) : `GARAGE ${String(index + 1).padStart(2, "0")}`;
+    const size = Math.round(h * (text.length > 18 ? 0.32 : 0.42));
+    g.font = `800 ${size}px Arial, sans-serif`;
+    g.fillText(text, w / 2, h * 0.42, w - 40);
   });
 }
 
@@ -156,15 +166,14 @@ export function circuitSignTexture(text) {
   });
 }
 
-/** Event title sign: "GiTogether Qualifying" in GitHub colours with the mark. */
-export function eventSignTexture() {
+/** Event title sign ("GiTogether Qualifying" / "GiTogether Grand Prix") in GitHub colours with the mark. */
+export function eventSignTexture(text = "GiTogether Qualifying") {
   return canvasTexture(2048, 256, (g, w, h) => {
     g.fillStyle = GITHUB.dark;
     g.fillRect(0, 0, w, h);
     g.fillStyle = GITHUB.green;
     g.fillRect(0, h - 18, w, 18);
     g.font = "900 italic 130px Arial, sans-serif";
-    const text = "GiTogether Qualifying";
     const tw = g.measureText(text).width;
     const x0 = (w - tw - 190) / 2;
     drawGithubMark(g, x0 + 70, h / 2 - 6, 150, GITHUB.text);

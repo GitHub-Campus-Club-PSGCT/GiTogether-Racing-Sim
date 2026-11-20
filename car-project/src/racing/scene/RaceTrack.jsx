@@ -21,6 +21,8 @@ import {
   createFenceMaterial,
   createPaintMaterial,
 } from "./materials";
+import { PIT_BARRIER_GAP } from "../pitLane";
+import PitRoad from "./Scenery/PitRoad";
 
 function checkerTexture() {
   const c = document.createElement("canvas");
@@ -58,7 +60,7 @@ function FencePosts() {
   const ref = useRef();
   const posts = useMemo(
     () => [0, 1].flatMap((sideIdx) =>
-      samplePlacements(4, sideIdx, BARRIER_OFFSET + 0.25, (s, i) => FENCE_MASK[s][i] === 1)),
+      samplePlacements(4, sideIdx, BARRIER_OFFSET + 0.25, (s, i) => FENCE_MASK[s][i] === 1 && !(s === 0 && PIT_BARRIER_GAP[i]))),
     [],
   );
   useLayoutEffect(() => {
@@ -79,7 +81,7 @@ function FencePosts() {
 
 export default function RaceTrack() {
   const textures = useSurfaceTextures();
-  const geo = useMemo(() => createCircuitGeometries(), []);
+  const geo = useMemo(() => createCircuitGeometries({ leftGap: PIT_BARRIER_GAP }), []);
   const mats = useMemo(
     () => ({
       asphalt: createAsphaltMaterial(textures),
@@ -124,6 +126,7 @@ export default function RaceTrack() {
         <meshStandardMaterial map={checker} roughness={0.5} polygonOffset polygonOffsetFactor={-2} />
       </mesh>
       <mesh geometry={grid} material={mats.paint} receiveShadow />
+      <PitRoad mats={mats} checker={checker} />
     </group>
   );
 }

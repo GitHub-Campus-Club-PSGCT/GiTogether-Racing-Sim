@@ -2,6 +2,7 @@
 
 import { RULES } from "../rules";
 
+// Default session length (free play). Event sessions pass their own: createLapTracker({ totalLaps }).
 export const TOTAL_LAPS = RULES.laps;
 export const SECTOR_BOUNDS = [1 / 3, 2 / 3];
 const TRACE_BINS = 200;
@@ -14,13 +15,29 @@ export const TRACK_LIMITS = {
   margin: 0.6,
 };
 
-export function createLapTracker() {
+/**
+ * totalLaps: laps in the session. resume (optional): laps already done before a page reload,
+ * { lapTimes: [seconds], lapValid: [bool], partialLapSec?, inBox? }; the session carries on from the next lap.
+ *   partialLapSec: how far into that lap the car was when the page reloaded (Grand Prix). The restarted lap
+ *     keeps that time, so a reload costs the part of the lap that was thrown away instead of wiping it.
+ *   inBox: the reload happened parked in the pit box (just before the line). With partialLapSec known, the
+ *     in-lap was already driven: crossing the line on the way out completes it, as it would have without the
+ *     reload. Without it (another computer), the car starts the lap again like any resume.
+ */
+export function createLapTracker({ totalLaps = TOTAL_LAPS, resume = null } = {}) {
+  const prevTimes = resume?.lapTimes ?? [];
+  const prevValid = resume?.lapValid ?? prevTimes.map(() => true);
+  const validTimes = prevTimes.filter((_, i) => prevValid[i] !== false);
+  const partial = Math.max(0, Number(resume?.partialLapSec) || 0);
+  const inLap = Boolean(resume?.inBox) && partial > 0;
   return {
-    lap: 1,
-    time: 0,
-    currentLapTime: 0,
-    bestLapTime: null,
-    lastLapTime: null,
+    totalLaps,
+    lap: prevTimes.length + 1,
+    time: prevTimes.reduce((a, b) => a + b, 0) + partial,
+    currentLapTime: partial,
+    inLap, // the in-lap to the pit box, resumed in the box: the line on the way out ends it
+    bestLapTime: validTimes.length ? Math.min(...validTimes) : null,
+    lastLapTime: prevTimes.length ? prevTimes[prevTimes.length - 1] : null,
     lastU: 0,
     checkpointsPassed: new Set([0]),
     topSpeed: 0,
@@ -33,12 +50,14 @@ export function createLapTracker() {
     bestTrace: null,
     delta: null, // seconds vs best lap at the same point, null until a best exists
     lapEvents: 0, // increments on every completed lap (for HUD toasts)
-    lapTimes: [], // completed lap times, in order
-    lapValid: [], // matches lapTimes: false when the lap was deleted for track limits
+    lapTimes: [...prevTimes], // completed lap times, in order
+    lapValid: [...prevValid], // matches lapTimes: false when the lap was deleted for track limits
     lastSector: null, // { index, time, delta } for the most recently completed sector
+    lapSplits: [null, null, null], // this lap's sectors so far (s)
+    lapSectors: null, // the last finished lap's S1-S3 (s), null if the lap didn't run all three (a restart mid-lap)
     lastLapWasBest: false,
     lastLapDeleted: false,
-    onGrid: true, // behind the line at the start, before first crossing it
+    onGrid: !inLap, // behind the line at the start, before first crossing it
     // Track limits for the lap in progress.
     strikes: 0,
     lapDeleted: false,
@@ -92,6 +111,8 @@ export function stepLapTracker(
     const prevBest = t.bestSectors[index];
     t.lastSector = { index, time: split, delta: prevBest == null ? null : split - prevBest };
     t.sectorTimes[index] = split;
+    t.lapSplits[index] = split;
+    out.sector = { lap: t.lap, index, time: split };
     // A deleted lap can't set a best sector.
     if (!t.lapDeleted && (prevBest == null || split < prevBest)) t.bestSectors[index] = split;
   };
@@ -120,9 +141,12 @@ export function stepLapTracker(
   t.delta = t.bestTrace && t.bestTrace[bin] >= 0 && t.currentLapTime > 1 ? t.currentLapTime - t.bestTrace[bin] : null;
 
   const crossedLine = t.lastU > 0.85 && u < 0.15;
-  if (crossedLine && t.checkpointsPassed.size >= 6 && t.currentLapTime > 8.0 && speed > 5) {
+  if (crossedLine && (t.checkpointsPassed.size >= 6 || t.inLap) && t.currentLapTime > 8.0 && speed > 5) {
+    t.inLap = false;
     const lapTime = t.currentLapTime;
     if (t.sector === 2) completeSector(2, lapTime - t.sectorStart);
+    t.lapSectors = t.lapSplits.every((v) => v != null) ? [...t.lapSplits] : null;
+    t.lapSplits = [null, null, null];
     const valid = !t.lapDeleted;
     t.lastLapDeleted = !valid;
     t.lastLapWasBest = valid && (!t.bestLapTime || lapTime < t.bestLapTime);
@@ -139,7 +163,7 @@ export function stepLapTracker(
     t.strikes = 0;
     t.lapDeleted = false;
     t.lapStartBestSectors = [...t.bestSectors];
-    if (t.lap >= TOTAL_LAPS) {
+    if (t.lap >= t.totalLaps) {
       t.finished = true;
       out.finished = true;
       out.results = {
@@ -160,6 +184,7 @@ export function stepLapTracker(
   } else if (crossedLine) {
     // Crossed the line without a valid lap (cut or reset): restart sector timing.
     t.sector = 0;
+    t.lapSplits = [null, null, null];
     t.sectorStart = t.currentLapTime;
   }
 

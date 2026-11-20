@@ -106,6 +106,7 @@ export default function Loader() {
   const sceneReady = useGame((s) => s.sceneReady);
   const loaderDone = useGame((s) => s.loaderDone);
   const muted = useGame((s) => s.muted);
+  const mode = useGame((s) => s.session.mode);
   const ready = sceneReady && !active && progress >= 100;
   const { mounted, state } = usePresence(!loaderDone, 420);
 
@@ -113,7 +114,7 @@ export default function Loader() {
   useEffect(() => {
     if (!ready || loaderDone) return undefined;
     const go = (e) => {
-      if (e.repeat) return;
+      if (e.repeat || useGame.getState().inputLocked) return;
       audioEngine.init();
       audioEngine.resume();
       audioEngine.setMuted(muted);
@@ -137,7 +138,7 @@ export default function Loader() {
           <h1 className="ld-title">
             GiTogether
             <br />
-            Qualifying
+            {mode === "grandprix" ? "Grand Prix" : "Qualifying"}
           </h1>
         </div>
 

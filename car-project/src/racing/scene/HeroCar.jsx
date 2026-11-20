@@ -4,8 +4,12 @@
 import { forwardRef, useImperativeHandle, useMemo } from "react";
 import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
+import { asset } from "../../lib/asset";
 
-const CAR_PATH = "/assets/car/hero.glb";
+const CAR_PATH = asset("racing/car/hero.glb");
+// The ghost NPC cars' light copy (scripts/npc-car.mjs): ~1/5 of the triangles, no cockpit, no textures
+// of its own (each part takes the hero car's material of the same name).
+const NPC_PATH = asset("racing/car/npc.glb");
 const WHEELS = ["FL", "FR", "RL", "RR"];
 const GROUND_OFFSET = 0.035;
 
@@ -18,14 +22,14 @@ const LIVERY = {
   pin: "#f2f2f2",
 };
 
-function applyLivery(m) {
+function applyLivery(m, livery = LIVERY) {
   m.map = null;
   m.color.set("#ffffff");
   Object.assign(m, { roughness: 0.34, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uBase = { value: new THREE.Color(LIVERY.base) };
-    shader.uniforms.uAccent = { value: new THREE.Color(LIVERY.accent) };
-    shader.uniforms.uPin = { value: new THREE.Color(LIVERY.pin) };
+    shader.uniforms.uBase = { value: new THREE.Color(livery.base) };
+    shader.uniforms.uAccent = { value: new THREE.Color(livery.accent) };
+    shader.uniforms.uPin = { value: new THREE.Color(livery.pin) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -88,11 +92,11 @@ function bakeCarSpace(mesh, toCar) {
   g.userData.carSpace = true;
 }
 
-function upgradeMaterial(mat) {
+function upgradeMaterial(mat, livery) {
   const m = mat.clone();
   const name = m.name.toLowerCase();
   if (name.startsWith("paint")) {
-    applyLivery(m);
+    applyLivery(m, livery);
   } else if (name.includes("carbon")) {
     Object.assign(m, { roughness: 0.36, metalness: 0.1, clearcoat: 0.85, clearcoatRoughness: 0.08 });
   } else if (name.startsWith("tread") || name.startsWith("sidewall")) {
@@ -116,18 +120,28 @@ function upgradeMaterial(mat) {
   return m;
 }
 
-const HeroCar = forwardRef(function HeroCar(_, ref) {
+// Props (all optional, used by the ghost NPC cars in the Grand Prix):
+//   livery = { base, accent, pin } colours, shadows = cast shadows (default true),
+//   lite = the light NPC model (same rig, same materials, far fewer triangles).
+const HeroCar = forwardRef(function HeroCar({ livery = LIVERY, shadows = true, lite = false }, ref) {
   const gltf = useGLTF(CAR_PATH);
+  const model = useGLTF(lite ? NPC_PATH : CAR_PATH); // same path = the cached hero
 
   const rig = useMemo(() => {
+    // The hero's materials by name: the light model's parts are dressed in them.
+    const heroMaterials = {};
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) heroMaterials[o.material.name] ??= o.material;
+    });
     const root = new THREE.Group();
-    const body = gltf.scene.clone(true);
+    const body = model.scene.clone(true);
     root.add(body);
     const materials = {};
     body.traverse((o) => {
       if (!o.isMesh) return;
-      o.material = materials[o.material.uuid] ??= upgradeMaterial(o.material);
-      o.castShadow = true;
+      const source = heroMaterials[o.material.name] ?? o.material;
+      o.material = materials[source.uuid] ??= upgradeMaterial(source, livery);
+      o.castShadow = shadows;
       o.receiveShadow = true;
     });
     body.updateMatrixWorld(true);
@@ -154,10 +168,12 @@ const HeroCar = forwardRef(function HeroCar(_, ref) {
       wheels,
       spins,
       radius,
+      all,
       brakeLights: all.filter((m) => m.name.startsWith("rear_light")),
       discs: all.filter((m) => m.name.startsWith("discs")),
+      opacity: 1,
     };
-  }, [gltf]);
+  }, [gltf, model, livery, shadows]);
 
   useImperativeHandle(
     ref,
@@ -182,6 +198,19 @@ const HeroCar = forwardRef(function HeroCar(_, ref) {
       setDiscHeat(heat) {
         for (const m of rig.discs) m.emissiveIntensity = Math.max(0, heat - 0.15) * 6;
       },
+      /** Ghost fade (NPC cars): 1 = solid. Only touches the materials when it changes. */
+      setOpacity(opacity) {
+        const o = Math.round(opacity * 20) / 20;
+        if (o === rig.opacity) return;
+        const wasSolid = rig.opacity >= 1;
+        rig.opacity = o;
+        for (const m of rig.all) {
+          m.transparent = o < 1;
+          m.opacity = o;
+          m.depthWrite = o >= 1;
+          if (wasSolid !== o >= 1) m.needsUpdate = true;
+        }
+      },
     }),
     [rig],
   );
@@ -194,5 +223,6 @@ const HeroCar = forwardRef(function HeroCar(_, ref) {
 });
 
 useGLTF.preload(CAR_PATH);
+useGLTF.preload(NPC_PATH);
 
 export default HeroCar;

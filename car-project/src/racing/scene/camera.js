@@ -13,6 +13,11 @@ const desired = new THREE.Vector3();
 const target = new THREE.Vector3();
 const local = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
+const euler = new THREE.Euler(0, 0, 0, "YXZ");
+const quat = new THREE.Quaternion();
+const fwdAxis = new THREE.Vector3();
+// Chase cameras lean with this share of a banking's roll: enough to feel it, the horizon stays nearly level.
+const CHASE_LEAN = 0.35;
 
 function wrapAngle(a) {
   return Math.atan2(Math.sin(a), Math.cos(a));
@@ -25,6 +30,9 @@ function wrapAngle(a) {
 export function updateCamera(camera, rig, ctx) {
   const { x, z, yaw, speed, rough, dt, mode, orbit, time } = ctx;
   const y = ctx.y ?? 0;
+  const pitch = ctx.pitch ?? 0;
+  const roll = ctx.roll ?? 0; // the car's ground roll (banked corners), rotation.z in "YXZ"
+  camera.up.copy(Y);
   rig.yaw ??= yaw;
   rig.shake ??= 0;
   const speedRatio = Math.min(1, speed / 85);
@@ -40,9 +48,13 @@ export function updateCamera(camera, rig, ctx) {
   }
 
   if (mode === "tcam") {
-    local.copy(TCAM.pos).applyAxisAngle(Y, yaw);
+    // Onboard: fixed to the car, so it pitches and leans with it (through a banking the horizon tilts).
+    quat.setFromEuler(euler.set(pitch, yaw, roll));
+    local.copy(TCAM.pos).applyQuaternion(quat);
     camera.position.set(x + local.x, y + local.y, z + local.z);
-    camera.lookAt(target.set(x - Math.sin(yaw) * 30, y + 0.9, z - Math.cos(yaw) * 30));
+    camera.up.copy(Y).applyQuaternion(quat);
+    local.set(0, 0.9 - TCAM.pos.y, -30).applyQuaternion(quat);
+    camera.lookAt(target.set(camera.position.x + local.x, camera.position.y + local.y, camera.position.z + local.z));
     camera.position.y += rough ? Math.sin(time * 61) * 0.012 * speedRatio : 0;
     setFov(camera, THREE.MathUtils.lerp(TCAM.fov[0], TCAM.fov[1], speedRatio), dt);
     rig.yaw = yaw;
@@ -63,6 +75,8 @@ export function updateCamera(camera, rig, ctx) {
   camera.position.y += (Math.sin(time * 53.3) + Math.sin(time * 23.9)) * 0.025 * s;
 
   target.set(x - Math.sin(yaw) * r.look, y + r.lookHeight, z - Math.cos(yaw) * r.look);
+  rig.lean = THREE.MathUtils.damp(rig.lean ?? 0, roll * CHASE_LEAN, 4, dt);
+  if (Math.abs(rig.lean) > 1e-4) camera.up.copy(Y).applyAxisAngle(fwdAxis.set(-Math.sin(rig.yaw), 0, -Math.cos(rig.yaw)), rig.lean);
   camera.lookAt(target);
   // Boost: a small field-of-view kick sells the extra shove.
   const kick = ctx.boost ? 5 : 0;

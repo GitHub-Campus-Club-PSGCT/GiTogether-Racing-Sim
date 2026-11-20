@@ -140,16 +140,30 @@ function surfaceFor(p) {
   return "runoff";
 }
 
-/** Highest lateral acceleration the car can hold at speed v, m/s². */
-export function lateralLimit(v, gripScale) {
+/** Default wall: the circuit barrier at |distance| = barrier, pushing back toward the centreline. */
+function barrierContact(p, barrier) {
+  const pen = p.absDistance - barrier;
+  if (pen <= 0) return null;
+  const side = Math.sign(p.distance) || 1;
+  return { pen, nx: -side * p.normal.x, nz: -side * p.normal.z };
+}
+
+/** Highest lateral acceleration the car can hold at speed v, m/s². bank = the road's lean (rad): a banked corner
+ *  adds the lean's share of gravity, so the assists allow the tighter turn there (the tyres themselves work no harder,
+ *  so the steering doesn't get any quicker). */
+export function lateralLimit(v, gripScale, bank = 0) {
   const down = AIR * CAR.liftArea * v * v;
-  return TYRE.muPeak * gripScale * G * (1 + down / (CAR.mass * G)) * 0.94;
+  const flat = TYRE.muPeak * gripScale * G * (1 + down / (CAR.mass * G)) * 0.94;
+  return bank ? flat + G * Math.abs(Math.sin(bank)) : flat;
 }
 
 /**
  * Advance the vehicle by `dt` seconds.
  * input: { throttle 0..1, brake 0..1, steer -1..1 (positive = left) }
- * track: { project(x, z, hint), barrier }
+ * track: { project(x, z, hint), barrier, contact?(x, z, proj, vehicle), updateZone?(vehicle, proj) }
+ *   contact (optional) decides the wall for one probe point -> { pen, nx, nz } or null
+ *   (pitLane.js uses it for the pit lane); without it the wall is |distance| = barrier.
+ * options: { hold: held on the grid, grip: { front, rear } tyre wear multipliers (sim/tyreWear.js, default 1) }
  */
 export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, options = {}) {
   s.impact = 0;
@@ -169,6 +183,10 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
   s.trackIndex = proj.index ?? -1;
   s.surface = surfaceFor(proj);
   const surface = SURFACE[s.surface];
+  // Worn tyres (Grand Prix): each axle's grip is scaled by its own wear.
+  const gripFront = options.grip?.front ?? 1;
+  const gripRear = options.grip?.rear ?? 1;
+  const gripAxle = Math.min(gripFront, gripRear);
 
   // ---- Reverse gear: hold brake at a standstill -------------------------
   let throttle = clamp(input.throttle, 0, 1);
@@ -195,10 +213,15 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
   const speed = Math.abs(vx);
 
   // ---- Steering ----------------------------------------------------------
+  // Banking: the road leans `bank` rad (+ = left side up). How it lies across the car (1 = square to the road).
+  const bank = proj.bank ?? 0;
+  const across = bank && proj.normal ? -Math.cos(s.yaw) * proj.normal.x + Math.sin(s.yaw) * proj.normal.z : 0;
+  const lengthways = bank && proj.normal ? -Math.sin(s.yaw) * proj.normal.x - Math.cos(s.yaw) * proj.normal.z : 0;
+
   let steerLimit = CAR.maxSteer;
   if (assists.steering && speed > 5) {
     // Enough lock for the tightest corner the tyres can hold, plus peak slip.
-    const needed = (CAR.wheelbase * lateralLimit(speed, surface.grip)) / (speed * speed);
+    const needed = (CAR.wheelbase * lateralLimit(speed, surface.grip * gripAxle, bank)) / (speed * speed);
     steerLimit = clamp(needed + PEAK_SLIP * 0.55, 0.05, CAR.maxSteer);
   }
   const targetSteer = clamp(input.steer, -1, 1) * steerLimit;
@@ -213,7 +236,9 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
     ? (-Math.sin(s.yaw) * proj.tangent.x - Math.cos(s.yaw) * proj.tangent.z) / tLen
     : 0;
   const slopeForce = (-CAR.mass * G * grade * along) / Math.sqrt(1 + grade * grade);
-  const vertical = clamp(1 + (vx * vx * (proj.verticalCurvature ?? 0)) / G, 0.55, 1.6);
+  // On a banking, cornering toward the low side presses the car into the road (more load, more grip).
+  const bankLoad = bank ? Math.cos(bank) - ((s.yawRate * vx) / G) * Math.sin(bank) * across : 1;
+  const vertical = clamp((1 + (vx * vx * (proj.verticalCurvature ?? 0)) / G) * bankLoad, 0.55, 1.9);
   s.vertical = vertical;
 
   // ---- Loads -------------------------------------------------------------
@@ -226,8 +251,8 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
   s.loadFront = loadFront;
   s.loadRear = loadRear;
 
-  const fmaxFront = frictionCoefficient(loadFront, staticFront, surface.grip) * loadFront;
-  const fmaxRear = frictionCoefficient(loadRear, staticRear, surface.grip) * loadRear * CAR.rearGripBias;
+  const fmaxFront = frictionCoefficient(loadFront, staticFront, surface.grip) * loadFront * gripFront;
+  const fmaxRear = frictionCoefficient(loadRear, staticRear, surface.grip) * loadRear * CAR.rearGripBias * gripRear;
 
   // ---- Longitudinal requests --------------------------------------------
   let driveForce = s.reverse ? 0 : stepDrivetrain(s.drivetrain, vx, throttle, dt);
@@ -290,16 +315,18 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
   const fyBody = rear.fy + front.fy * cosD + front.fx * sinD;
   const mz = CAR.cgToFront * (front.fy * cosD + front.fx * sinD) - CAR.cgToRear * rear.fy;
 
-  let ax = fxBody / CAR.mass;
-  let dvy = fyBody / CAR.mass - s.yawRate * vx;
+  // Gravity down the banking's lean: sideways (it holds the car into the corner) and, angled across it, lengthways.
+  const bankG = bank ? -G * Math.sin(bank) : 0;
+  let ax = fxBody / CAR.mass + bankG * lengthways * dyn;
+  let dvy = fyBody / CAR.mass - s.yawRate * vx + bankG * across * dyn;
   let dr = mz / CAR.yawInertia;
 
   // Stability control: damp yaw rate beyond what the steering asks for.
   if (assists.stability && dyn > 0) {
     const rTarget = clamp(
       (vx * Math.tan(delta)) / CAR.wheelbase,
-      -lateralLimit(speed, surface.grip) / Math.max(speed, 1),
-      lateralLimit(speed, surface.grip) / Math.max(speed, 1),
+      -lateralLimit(speed, surface.grip * gripAxle, bank) / Math.max(speed, 1),
+      lateralLimit(speed, surface.grip * gripAxle, bank) / Math.max(speed, 1),
     );
     const excess = s.yawRate - rTarget;
     if (Math.sign(excess) === Math.sign(s.yawRate) && Math.abs(s.yawRate) > Math.abs(rTarget)) {
@@ -345,21 +372,20 @@ export function stepVehicle(s, input, dt, track, assists = DEFAULT_ASSISTS, opti
   const after = track.project(s.x, s.z, s.trackIndex);
   s.trackIndex = after.index ?? s.trackIndex;
   s.track = after;
+  if (track.updateZone) track.updateZone(s, after);
   let touching = false;
   for (let pass = 0; pass < 3; pass++) {
     let worst = null;
     for (const probe of PROBES) {
       const w = probeWorld(s, probe);
       const p = track.project(w.x, w.z, s.trackIndex);
-      const pen = p.absDistance - track.barrier;
-      if (pen > 0 && (!worst || pen > worst.pen)) worst = { pen, p, w };
+      const c = track.contact ? track.contact(w.x, w.z, p, s) : barrierContact(p, track.barrier);
+      if (c && c.pen > 0 && (!worst || c.pen > worst.pen)) worst = { pen: c.pen, nx: c.nx, nz: c.nz, w };
     }
     if (!worst) break;
     touching = true;
-    const side = Math.sign(worst.p.distance) || 1;
-    // Unit normal pointing from the wall back toward the centreline.
-    const nx = -side * worst.p.normal.x;
-    const nz = -side * worst.p.normal.z;
+    // Unit normal pointing from the wall back into the drivable area.
+    const { nx, nz } = worst;
     s.x += nx * (worst.pen + 0.005);
     s.z += nz * (worst.pen + 0.005);
 

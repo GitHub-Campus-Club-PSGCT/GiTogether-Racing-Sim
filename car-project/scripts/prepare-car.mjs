@@ -13,7 +13,7 @@ import * as THREE from "three";
 import { GITHUB_MARK_PATHS } from "../src/racing/scene/Scenery/githubMark.js";
 
 const SRC = "assets-src/car/f1_2026_w17.glb";
-const OUT = "public/assets/car/hero.glb";
+const OUT = "public/racing/car/hero.glb";
 
 // Livery palette (matches the UI: graphite + race red). The paint pattern itself
 // is drawn at runtime from the car's 3D shape (HeroCar.jsx), not from a texture.

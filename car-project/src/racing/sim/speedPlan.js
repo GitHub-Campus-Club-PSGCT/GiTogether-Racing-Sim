@@ -20,6 +20,7 @@
 // =============================================================================
 
 import {
+  BANK_SLOPE,
   GRADE,
   LINE_CURVATURE,
   LINE_STEP,
@@ -33,6 +34,10 @@ import { maxDriveForce } from "./drivetrain.js";
 
 /** Share of the car's limits the plan uses, so a real driver can follow it. */
 export const PLAN_MARGIN = { lateral: 0.93, braking: 0.8, traction: 0.9 };
+/** Tyre scrub while cornering under power on a banking: the slip angles and the sideways slide cost this share of
+ *  the cornering acceleration in forward drive (measured: ~2.5 m/s² at ~40 m/s² in the banked infield left). The flat
+ *  corners' exits are grip-limited and already match the car, so it's only applied where the road is banked. */
+const SCRUB = 0.06;
 /** Below this deceleration (m/s²) slowing down is a lift, not a brake. */
 export const LIFT_DECEL = 7;
 
@@ -51,9 +56,30 @@ function verticalLoad(v, kv) {
   return clamp(1 + (v * v * kv) / G, 0.55, 1.6);
 }
 
+// Banked corners (circuitDefinition BANK_SLOPE): the lean toward the inside of the corner on the line, in rad (the
+// line stays on the road, where the lean is full). Negative would mean leaning out of the corner.
+const BANK_IN = Float32Array.from({ length: N }, (_, i) => {
+  const slope = BANK_SLOPE[i];
+  if (!slope) return 0;
+  return Math.atan(Math.abs(slope)) * (Math.sign(LINE_CURVATURE[i]) === -Math.sign(slope) ? 1 : -1);
+});
+/** Sideways acceleration the tyres must make at speed v at sample i (gravity down the banking does the rest). */
+function lateralNeed(v, i) {
+  const a = v * v * Math.abs(LINE_CURVATURE[i]);
+  const th = BANK_IN[i];
+  return th ? a * Math.cos(th) - G * Math.sin(th) : a;
+}
+/** Tyre load factor at speed v at sample i: crests and dips, and being pressed into a banking. */
+function loadFactor(v, i) {
+  const vert = verticalLoad(v, VERTICAL_CURVATURE[i]);
+  const th = BANK_IN[i];
+  if (!th) return vert;
+  return clamp(vert * (Math.cos(th) + ((v * v * Math.abs(LINE_CURVATURE[i])) / G) * Math.sin(th)), 0.55, 1.9);
+}
+
 /** Lateral acceleration (m/s²) the car can hold at speed v at sample i. */
 export function lateralGrip(v, i) {
-  const vert = verticalLoad(v, VERTICAL_CURVATURE[i]);
+  const vert = loadFactor(v, i);
   const down = DOWN * v * v;
   const front = FRONT * G * vert + CAR.aeroFront * down; // per kg of car
   const rear = REAR * G * vert + (1 - CAR.aeroFront) * down;
@@ -64,13 +90,13 @@ export function lateralGrip(v, i) {
 
 /** Share of the tyre left for braking or driving while cornering (friction circle). */
 function longitudinalShare(v, i) {
-  const used = (v * v * Math.abs(LINE_CURVATURE[i])) / Math.max(lateralGrip(v, i), 1e-6);
+  const used = Math.max(0, lateralNeed(v, i)) / Math.max(lateralGrip(v, i), 1e-6);
   return Math.sqrt(Math.max(0.12, 1 - used * used));
 }
 
 /** Deceleration (m/s², positive) with the brakes on at speed v at sample i. */
 export function brakingDecel(v, i) {
-  const vert = verticalLoad(v, VERTICAL_CURVATURE[i]);
+  const vert = loadFactor(v, i);
   const tyre = TYRE.muPeak * loadSens(1 + (DOWN * v * v) / G) * (G * vert + DOWN * v * v);
   const brakes = Math.min(CAR.brakeForce / CAR.mass, tyre) * PLAN_MARGIN.braking * longitudinalShare(v, i);
   return brakes + DRAG * v * v + ROLL + G * GRADE[i];
@@ -78,11 +104,12 @@ export function brakingDecel(v, i) {
 
 /** Acceleration (m/s²) at full throttle at speed v at sample i. */
 export function throttleAccel(v, i) {
-  const vert = verticalLoad(v, VERTICAL_CURVATURE[i]);
+  const vert = loadFactor(v, i);
   const rear = REAR * G * vert + (1 - CAR.aeroFront) * DOWN * v * v;
   const traction = TYRE.muPeak * CAR.rearGripBias * rear * PLAN_MARGIN.traction;
   const drive = Math.min(maxDriveForce(v) / CAR.mass, traction * longitudinalShare(v, i));
-  return drive - DRAG * v * v - ROLL - G * GRADE[i];
+  const scrub = BANK_IN[i] ? SCRUB * Math.max(0, lateralNeed(v, i)) : 0;
+  return drive - DRAG * v * v - ROLL - G * GRADE[i] - scrub;
 }
 
 // Top speed on the flat (drive force = drag + rolling resistance).
@@ -100,15 +127,14 @@ function buildPlan() {
   // Corner speed: the largest v with v²·|k| within the grip at v.
   const cornerSpeed = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const k = Math.abs(LINE_CURVATURE[i]);
-    if (k * V_MAX * V_MAX <= lateralGrip(V_MAX, i)) {
+    if (lateralNeed(V_MAX, i) <= lateralGrip(V_MAX, i)) {
       cornerSpeed[i] = V_MAX;
       continue;
     }
     let lo = 0, hi = V_MAX;
     for (let it = 0; it < 32; it++) {
       const v = (lo + hi) / 2;
-      if (v * v * k <= lateralGrip(v, i)) lo = v;
+      if (lateralNeed(v, i) <= lateralGrip(v, i)) lo = v;
       else hi = v;
     }
     cornerSpeed[i] = lo;
@@ -241,15 +267,30 @@ export function createGuide() {
 }
 
 /**
+ * A plan speed for tyres with `grip` (0..1, sim/tyreWear.js): corner speed goes with the
+ * square root of grip. Top speed on the straights is engine-limited, so the scaling fades
+ * out from 85% to 97% of the plan's top speed.
+ */
+export function gripSpeed(speed, grip = 1) {
+  if (grip >= 1) return speed;
+  const k = Math.sqrt(grip);
+  const fade = 1 - smoothstep(0.85, 0.97, speed / PLAN.vMax);
+  return speed * (1 - (1 - k) * fade);
+}
+
+/**
  * Predict the car's speed along the line ahead, assuming full throttle until
  * the envelope says otherwise, and colour each sample:
  *   green  accelerating or flat out
  *   yellow lifting, or holding speed through a corner at its limit
  *   red    braking
- * `mode` is "full", "corners" or "off".
+ * `mode` is "full", "corners" or "off". `grip` (worn tyres) scales the plan's speeds down.
  */
-export function stepGuide(g, { index, speed, offTrack = false, mode = "corners" }) {
-  const { envelope, cornerSpeed, corners, activeCorner, vMax } = PLAN;
+export function stepGuide(g, { index, speed, offTrack = false, mode = "corners", grip = 1 }) {
+  const { corners, activeCorner, vMax } = PLAN;
+  const envelope = grip >= 1 ? PLAN.envelope : scaledPlan(grip).envelope;
+  const cornerSpeed = grip >= 1 ? PLAN.cornerSpeed : scaledPlan(grip).cornerSpeed;
+  const target = (c) => gripSpeed(c.target, grip);
   const st = g.walkState, dist = g.walkDist, vs = g.walkSpeed;
   const i0 = wrap(index);
   const v0 = Math.max(0, speed);
@@ -327,9 +368,11 @@ export function stepGuide(g, { index, speed, offTrack = false, mode = "corners" 
 
   // ---- Cue for the next corner ----------------------------------------------
   const id = activeCorner[i0];
+  // Flat-out corners get no result: there's no apex speed to hit, so "Apex 152 −151" after a slow run through one
+  // only read as a telling-off. Their "Flat" cue still shows on the way in.
   const report = () => {
-    if (g.corner >= 0 && !g.reported && Number.isFinite(g.apexSpeed)) {
-      g.result = { id: g.corner, target: corners[g.corner].target, speed: g.apexSpeed, wide: g.wide };
+    if (g.corner >= 0 && !g.reported && Number.isFinite(g.apexSpeed) && corners[g.corner].kind !== "flat") {
+      g.result = { id: g.corner, target: target(corners[g.corner]), speed: g.apexSpeed, wide: g.wide };
       g.resultSeq++;
     }
     g.reported = true;
@@ -392,11 +435,29 @@ export function stepGuide(g, { index, speed, offTrack = false, mode = "corners" 
     kind: c.kind,
     direction: c.direction,
     status,
-    target: c.target,
+    target: target(c),
     pastApex,
     toApex,
     brakeIn: brakeAt, // metres to your brake point, -1 if none in range
   };
+}
+
+// The plan's speeds for one grip level, cached (grip is quantised so the cache stays small
+// and a stint only ever builds a few dozen of these).
+const scaledCache = new Map();
+function scaledPlan(grip) {
+  const key = Math.round(grip * 200);
+  let plan = scaledCache.get(key);
+  if (!plan) {
+    const g = key / 200;
+    plan = {
+      envelope: PLAN.envelope.map((v) => gripSpeed(v, g)),
+      cornerSpeed: PLAN.cornerSpeed.map((v) => gripSpeed(v, g)),
+    };
+    if (scaledCache.size > 80) scaledCache.clear();
+    scaledCache.set(key, plan);
+  }
+  return plan;
 }
 
 function smoothstep(a, b, x) {

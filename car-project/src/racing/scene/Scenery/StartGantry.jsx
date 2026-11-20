@@ -40,7 +40,9 @@ export default function StartGantry({ materials }) {
       new THREE.MeshStandardMaterial({ color: "#2a0606", emissive: "#ff1a0a", emissiveIntensity: 0, roughness: 0.2 })),
     [],
   );
-  const signs = useMemo(() => ({ [-1]: eventSignTexture(), 1: circuitSignTexture("GiTogether Qualifying") }), []);
+  const mode = useGame((st) => st.session.mode);
+  const title = mode === "grandprix" ? "GiTogether Grand Prix" : "GiTogether Qualifying";
+  const signs = useMemo(() => ({ [-1]: eventSignTexture(title), 1: circuitSignTexture(title) }), [title]);
 
   useFrame(() => {
     const on = useGame.getState().startLights;

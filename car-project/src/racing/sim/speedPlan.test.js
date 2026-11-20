@@ -207,10 +207,12 @@ describe("corner cue over a lap", () => {
     }
   });
 
-  it("reports every corner once, close to the plan when you follow it", () => {
+  it("reports every corner but the flat-out ones once, close to the plan when you follow it", () => {
     const ids = results.map((r) => r.id);
+    const graded = PLAN.corners.filter((c) => c.kind !== "flat");
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBeGreaterThanOrEqual(PLAN.corners.length - 1); // the last may fall past the lap
+    for (const id of ids) expect(PLAN.corners[id].kind).not.toBe("flat");
+    expect(ids.length).toBeGreaterThanOrEqual(graded.length - 1); // the last may fall past the lap
     for (const r of results) {
       expect(Math.abs(r.speed - r.target) * 3.6).toBeLessThan(8);
       expect(r.wide).toBe(false);

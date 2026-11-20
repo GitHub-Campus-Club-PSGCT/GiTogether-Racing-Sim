@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { PIT, MOTORHOMES } from "./layout";
 import { TEAMS, teamTexture, circuitSignTexture } from "./textures";
+import { useGame } from "../../store";
+import { PIT_BOXES, sessionBox } from "../../pitLane";
 import { createAsphaltMaterial, createPaintMaterial } from "../materials";
 
 const GROUND_H = 5.6;
@@ -49,8 +51,33 @@ function PitLane({ textures }) {
 function PitBuilding({ materials }) {
   const b = PIT.building;
   const bays = Math.floor(b.length / BAY);
-  const teamTex = useMemo(() => Array.from({ length: bays }, (_, i) => teamTexture(TEAMS[i % TEAMS.length], i)), [bays]);
-  const sign = useMemo(() => circuitSignTexture("GiTogether Qualifying"), []);
+  const mode = useGame((s) => s.session.mode);
+  const teamName = useGame((s) => s.session.teamName);
+  const pvp = useGame((s) => s.session.pvp);
+  const ownBox = useGame((s) => sessionBox(s.session));
+  const spectate = useGame((s) => Boolean(s.session.spectate));
+  const bayOf = (x) => Math.floor((x - (b.x - b.length / 2)) / BAY);
+  // Grand Prix: the team's own garage (behind its box) carries the team name. Lobby finale: every grid slot's
+  // garage carries its team's name (NPC slots keep the circuit's made-up teams).
+  const names = useMemo(() => {
+    const out = new Map();
+    if (mode !== "grandprix") return out;
+    if (pvp) {
+      pvp.slots.forEach((slot) => {
+        if (slot.npc || !slot.teamName) return;
+        const own = slot.slot === pvp.you;
+        out.set(bayOf(PIT_BOXES[slot.slot].x), { label: slot.teamName, colors: own ? null : slot.colors });
+      });
+    } else if (!spectate) {
+      out.set(bayOf(ownBox.x), { label: teamName, colors: null });
+    }
+    return out;
+  }, [mode, pvp, ownBox, teamName, spectate]); // eslint-disable-line react-hooks/exhaustive-deps -- bayOf is pure
+  const teamTex = useMemo(
+    () => Array.from({ length: bays }, (_, i) => teamTexture(TEAMS[i % TEAMS.length], i, names.get(i)?.label ?? null, names.get(i)?.colors ?? null)),
+    [bays, names],
+  );
+  const sign = useMemo(() => circuitSignTexture(mode === "grandprix" ? "GiTogether Grand Prix" : "GiTogether Qualifying"), [mode]);
 
   const geo = useMemo(() => {
     const front = b.depth / 2;

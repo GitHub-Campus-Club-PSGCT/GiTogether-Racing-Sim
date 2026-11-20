@@ -4,9 +4,11 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useTexture } from "@react-three/drei";
 import { useLoader } from "@react-three/fiber";
+import { useGame } from "../../store";
 import { useWorld } from "../world/worldResource";
 import { TREE_STRIDE } from "../world/worldBuild";
-import { SUN_DIR } from "../sun";
+import { LIGHTS, lightingFor } from "../sun";
+import { asset } from "../../../lib/asset";
 
 const TYPES = [
   { id: "island_tree_01", frameWorld: 5.0274 },
@@ -14,7 +16,7 @@ const TYPES = [
 ];
 
 // Queue the impostor atlases at startup (they'd otherwise start only after the world is built).
-useTexture.preload(TYPES.flatMap((t) => [`/assets/trees/${t.id}_albedo.webp`, `/assets/trees/${t.id}_normal.webp`]));
+useTexture.preload(TYPES.flatMap((t) => [asset(`racing/trees/${t.id}_albedo.webp`), asset(`racing/trees/${t.id}_normal.webp`)]));
 
 const vertexShader = /* glsl */ `
   attribute float aYaw;
@@ -47,6 +49,9 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D albedoMap;
   uniform sampler2D normalMap;
   uniform vec3 sunDir;
+  uniform vec3 sunTint;
+  uniform vec3 ambSky;
+  uniform vec3 ambGround;
   varying vec2 vUv;
   varying float vFrameAz;
   varying float vH;
@@ -58,18 +63,25 @@ const fragmentShader = /* glsl */ `
     float c = cos(vFrameAz), s = sin(vFrameAz);
     vec3 N = normalize(n.x * vec3(c, 0.0, -s) + n.y * vec3(0.0, 1.0, 0.0) + n.z * vec3(s, 0.0, c));
     float wrap = clamp((dot(N, sunDir) + 0.35) / 1.35, 0.0, 1.0);
-    vec3 sun = vec3(1.0, 0.95, 0.87) * 1.7 * wrap;
-    vec3 amb = mix(vec3(0.10, 0.11, 0.07), vec3(0.34, 0.42, 0.55), N.y * 0.5 + 0.5) * 1.35;
+    vec3 sun = sunTint * wrap;
+    vec3 amb = mix(ambGround, ambSky, N.y * 0.5 + 0.5);
     float ao = mix(0.6, 1.0, smoothstep(0.05, 0.75, vH));
     gl_FragColor = vec4(a.rgb * (sun + amb) * ao, 1.0);
     #include <fog_fragment>
   }`;
 
+// The trees light themselves (impostors), so they follow the time of day here (sun.js LIGHTS).
+const TREE_LIGHT = {
+  day: { sun: [1.7, 1.615, 1.479], sky: [0.459, 0.567, 0.743], ground: [0.135, 0.149, 0.095] },
+  sunset: { sun: [1.55, 0.98, 0.6], sky: [0.36, 0.34, 0.5], ground: [0.13, 0.1, 0.1] },
+};
+
 function TreeSet({ type, items }) {
   const ref = useRef();
+  const lightKey = useGame((s) => lightingFor(s.session));
   const [albedo, normal] = useLoader(THREE.TextureLoader, [
-    `/assets/trees/${type.id}_albedo.webp`,
-    `/assets/trees/${type.id}_normal.webp`,
+    asset(`racing/trees/${type.id}_albedo.webp`),
+    asset(`racing/trees/${type.id}_normal.webp`),
   ]);
   const material = useMemo(() => {
     const al = albedo.clone();
@@ -84,7 +96,10 @@ function TreeSet({ type, items }) {
         {
           albedoMap: { value: al },
           normalMap: { value: nm },
-          sunDir: { value: SUN_DIR.clone() },
+          sunDir: { value: LIGHTS[lightKey].dir.clone() },
+          sunTint: { value: new THREE.Vector3(...TREE_LIGHT[lightKey].sun) },
+          ambSky: { value: new THREE.Vector3(...TREE_LIGHT[lightKey].sky) },
+          ambGround: { value: new THREE.Vector3(...TREE_LIGHT[lightKey].ground) },
           frameWorld: { value: type.frameWorld },
         },
       ]),
@@ -93,7 +108,7 @@ function TreeSet({ type, items }) {
       fog: true,
       side: THREE.DoubleSide,
     });
-  }, [albedo, normal, type]);
+  }, [albedo, normal, type, lightKey]);
   const geometry = useMemo(() => {
     const g = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
     g.setAttribute("aYaw", new THREE.InstancedBufferAttribute(Float32Array.from(items, (t) => t.yaw), 1));

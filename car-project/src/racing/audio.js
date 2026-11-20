@@ -137,6 +137,40 @@ class F1AudioEngine {
     osc.stop(t + 0.55);
   }
 
+  /** Team-radio blip for "Box, box": a squelch of band-passed noise, then two short tones. */
+  playRadio() {
+    if (!this.initialized || this.muted) return;
+    const t = this.ctx.currentTime;
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.noise;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = 2400;
+    bp.Q.value = 1.4;
+    const hg = this.ctx.createGain();
+    hg.gain.setValueAtTime(0.0001, t);
+    hg.gain.exponentialRampToValueAtTime(0.06, t + 0.02);
+    hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    hiss.connect(bp).connect(hg).connect(this.master);
+    hiss.start(t, Math.random());
+    hiss.stop(t + 0.14);
+    [0, 0.2].forEach((offset, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = i === 0 ? 990 : 740;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 2200;
+      g.gain.setValueAtTime(0.0001, t + 0.12 + offset);
+      g.gain.exponentialRampToValueAtTime(0.05, t + 0.13 + offset);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26 + offset);
+      osc.connect(lp).connect(g).connect(this.master);
+      osc.start(t + 0.12 + offset);
+      osc.stop(t + 0.3 + offset);
+    });
+  }
+
   /** intensity 0..1 */
   playImpact(intensity = 0.5) {
     if (!this.initialized || this.muted) return;

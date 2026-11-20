@@ -1,9 +1,10 @@
 // Procedural covered grandstand: stepped tiers, seats, crowd, cantilever roof.
 // Local frame: length along X, front face at z = +depth/2 facing the track (+Z).
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { mulberry32 } from "./layout";
+import { useGame } from "../../store";
 
 const TIER_DEPTH = 0.85;
 const TIER_RISE = 0.5;
@@ -57,7 +58,11 @@ function InstancedCrowd({ length, tiers, scheme, seed }) {
   const seatRef = useRef();
   const torsoRef = useRef();
   const headRef = useRef();
+  // Low graphics: no heads (a crowd's triangles are mostly heads) and no crowd shadows. The
+  // shirts still fill the stands with colour.
+  const low = useGame((s) => s.quality === "low");
   const headGeom = useMemo(() => new THREE.SphereGeometry(0.115, 7, 5).translate(0, 0.4, 0), []);
+  useEffect(() => () => headGeom.dispose(), [headGeom]);
   const data = useMemo(() => {
     const rand = mulberry32(seed);
     const seats = [];
@@ -103,14 +108,15 @@ function InstancedCrowd({ length, tiers, scheme, seed }) {
       m.compose(new THREE.Vector3(p.x, p.y + 0.4, p.z), q, new THREE.Vector3(p.s, p.s, p.s));
       torsoRef.current.setMatrixAt(i, m);
       torsoRef.current.setColorAt(i, col.set(p.shirt));
-      headRef.current.setMatrixAt(i, m);
-      headRef.current.setColorAt(i, col.set(p.skin));
+      headRef.current?.setMatrixAt(i, m);
+      headRef.current?.setColorAt(i, col.set(p.skin));
     });
     for (const r of [seatRef, torsoRef, headRef]) {
+      if (!r.current) continue;
       r.current.instanceMatrix.needsUpdate = true;
       if (r.current.instanceColor) r.current.instanceColor.needsUpdate = true;
     }
-  }, [data]);
+  }, [data, low]); // low: the head mesh comes and goes with the graphics setting
 
   return (
     <group>
@@ -118,13 +124,15 @@ function InstancedCrowd({ length, tiers, scheme, seed }) {
         <boxGeometry args={[0.46, 0.4, 0.42]} />
         <meshStandardMaterial roughness={0.5} />
       </instancedMesh>
-      <instancedMesh ref={torsoRef} args={[undefined, undefined, data.people.length]} castShadow receiveShadow>
+      <instancedMesh ref={torsoRef} args={[undefined, undefined, data.people.length]} castShadow={!low} receiveShadow>
         <boxGeometry args={[0.4, 0.55, 0.26]} />
         <meshStandardMaterial roughness={0.85} />
       </instancedMesh>
-      <instancedMesh ref={headRef} args={[headGeom, undefined, data.people.length]} receiveShadow>
-        <meshStandardMaterial roughness={0.7} />
-      </instancedMesh>
+      {!low && (
+        <instancedMesh ref={headRef} args={[headGeom, undefined, data.people.length]} receiveShadow>
+          <meshStandardMaterial roughness={0.7} />
+        </instancedMesh>
+      )}
     </group>
   );
 }

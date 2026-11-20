@@ -3,6 +3,8 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { FLOODLIGHTS, MARSHAL_POSTS, BRAKE_BOARDS, placeAlongTrack } from "./layout";
 import { BRANDS, brandTexture, numberBoardTexture } from "./textures";
+import { useGame } from "../../store";
+import { LIGHTS, lightingFor } from "../sun";
 import {
   BARRIER_OFFSET,
   BARRIER_HEIGHT,
@@ -11,6 +13,7 @@ import {
   SAMPLE_COUNT,
   SAMPLE_SPACING,
 } from "../../circuitDefinition";
+import { PIT_BARRIER_GAP } from "../../pitLane";
 
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
@@ -40,6 +43,7 @@ function Floodlights({ materials }) {
   const pole = useRef();
   const head = useRef();
   const lamps = useRef();
+  const glow = useGame((s) => LIGHTS[lightingFor(s.session)].lamps); // on at sunset (the Grand Prix)
   useInstances(pole, FLOODLIGHTS, POLE_OFFSET);
   useInstances(head, FLOODLIGHTS, HEAD_OFFSET);
   useInstances(lamps, FLOODLIGHTS, LAMP_OFFSET);
@@ -53,7 +57,7 @@ function Floodlights({ materials }) {
       </instancedMesh>
       <instancedMesh ref={lamps} args={[undefined, undefined, FLOODLIGHTS.length]}>
         <boxGeometry args={[4.6, 2.6, 0.08]} />
-        <meshStandardMaterial color="#dfe6ea" emissive="#fff7e6" emissiveIntensity={0.6} roughness={0.15} metalness={0.2} />
+        <meshStandardMaterial color="#dfe6ea" emissive="#fff7e6" emissiveIntensity={glow} roughness={0.15} metalness={0.2} />
       </instancedMesh>
     </group>
   );
@@ -114,7 +118,11 @@ function Hoardings({ materials }) {
     for (const sideIdx of [0, 1]) {
       const side = sideIdx === 0 ? 1 : -1;
       for (let i = 0; i < SAMPLE_COUNT; i += step) {
+        // The lap isn't a whole number of steps: the last panel would land on top of the
+        // first one (at the start line) and the two would z-fight.
+        if (SAMPLE_COUNT - i < step) continue;
         if (FENCE_MASK[sideIdx][i] || KERB_MASK[i]) continue;
+        if (sideIdx === 0 && PIT_BARRIER_GAP[i]) continue; // no barrier there: pit entry / exit
         const p = placeAlongTrack(i / SAMPLE_COUNT, side * (BARRIER_OFFSET + 0.28));
         byBrand[n++ % BRANDS.length].push({ ...p, y: p.y + BARRIER_HEIGHT });
       }

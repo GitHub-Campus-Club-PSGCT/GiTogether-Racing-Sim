@@ -5,10 +5,11 @@ import * as THREE from "three";
 import { useTexture } from "@react-three/drei";
 import { useLoader } from "@react-three/fiber";
 import { BARRIER_HEIGHT } from "../circuitDefinition";
+import { asset } from "../../lib/asset";
 
 const SETS = ["asphalt", "grass", "gravel", "concrete", "paddock"];
 const MAPS = ["color", "normal", "arm"];
-const PATHS = SETS.flatMap((set) => MAPS.map((m) => `/assets/textures/${set}/${m}.webp`));
+const PATHS = SETS.flatMap((set) => MAPS.map((m) => asset(`racing/textures/${set}/${m}.webp`)));
 
 function configureTextures(list, anisotropy) {
   const out = {};

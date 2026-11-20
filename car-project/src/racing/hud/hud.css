@@ -1,7 +1,8 @@
 /* ==========================================================================
    HUD & menus
    ========================================================================== */
-:root {
+/* Scoped to the game root (not :root) so the game's tokens never leak into the host site. */
+.f1-game {
   --ink: #07090d;
   --panel: rgba(9, 12, 17, 0.78);
   --panel-solid: #0c1016;
@@ -34,7 +35,39 @@
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
 
+/* Inside the site, Tailwind's base styles (preflight) would reset buttons, inputs, borders,
+   svgs and line height. Roll those back to the browser defaults the game was designed on, so it
+   renders exactly like the standalone game. Zero-specificity :where() keeps every game rule
+   below winning over this. */
+.f1-game :where(*, ::before, ::after) {
+  margin: revert;
+  padding: revert;
+  border: revert;
+  border-radius: revert;
+  font-family: revert;
+  font-size: revert;
+  font-weight: revert;
+  font-feature-settings: revert;
+  font-variation-settings: revert;
+  letter-spacing: revert;
+  color: revert;
+  background-color: revert;
+  list-style: revert;
+  text-decoration: revert;
+  appearance: revert;
+}
+.f1-game :where(img, svg, video, audio, iframe, embed, object) {
+  display: revert;
+  vertical-align: revert;
+  max-width: revert;
+  height: revert;
+}
+
 .f1-game {
+  /* The site sets line-height 1.5 on the page; the game is designed on "normal". */
+  line-height: normal;
+  /* ...and color-scheme: dark, which the standalone game doesn't have. */
+  color-scheme: normal;
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -113,6 +146,9 @@
 }
 .hud-cluster.hud-enter-right {
   animation-delay: 180ms;
+}
+.hud-tyres.hud-enter-left {
+  animation-delay: 160ms;
 }
 /* Panels lens-open from their own centre (same language as the pause menu),
    with a small drift from the edge they live on. */
@@ -653,6 +689,200 @@
   stroke-width: 1.2;
 }
 
+/* --- Tyre wear (Grand Prix, bottom left beside the map) ------------------ */
+/* The car's four tyres carry all the colour; the rest is graphite and hairlines.
+   Blue = the way to the pits (same as the on-track pit guide). */
+.hud-tyres {
+  --pit-blue: #4a8cf0;
+  --compound: #e9ecef;
+  position: absolute;
+  left: 236px; /* map: 24 + 200, then a 12 px gap */
+  bottom: 24px;
+  width: 232px;
+  height: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--glass-hud);
+  backdrop-filter: var(--glass-hud-blur);
+  -webkit-backdrop-filter: var(--glass-hud-blur);
+  box-shadow: var(--glass-highlight);
+  border: 1px solid var(--glass-edge);
+  border-radius: 12px;
+}
+.hud-tyres-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 16px;
+  font-size: 13px;
+}
+/* Compound: the sidewall ring with its letter, like the marking on the tyre. */
+.hud-compound {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.hud-tyres.medium {
+  --compound: var(--yellow);
+}
+.hud-compound i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--text);
+  border: 2px solid var(--compound);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.hud-tyres-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+.hud-tyres-car {
+  height: 100%;
+  overflow: visible;
+}
+.hud-car-body {
+  fill: #dfe2e7;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.hud-car-arms {
+  fill: none;
+  stroke: rgba(237, 237, 237, 0.4);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+/* Engine-cover spine and sidepod inlets: drawn into the white bodywork. */
+.hud-car-lines {
+  fill: none;
+  stroke: rgba(12, 14, 18, 0.26);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.hud-car-cockpit {
+  fill: #151a21;
+}
+.hud-car-halo {
+  fill: none;
+  stroke: #2b3139;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+}
+.hud-tyre {
+  --tyre: var(--positive);
+}
+.hud-tyre.used {
+  --tyre: var(--yellow);
+}
+.hud-tyre.worn {
+  --tyre: var(--negative);
+}
+.hud-tyre-rubber {
+  fill: #151a21;
+}
+/* The rubber left: rises from the bottom, drains as the tyre wears, refills on a fresh set. */
+.hud-tyre-life {
+  fill: var(--tyre);
+  transform-box: fill-box;
+  transform-origin: bottom;
+  transition:
+    transform 600ms var(--ease-lens),
+    fill 600ms var(--ease-lens);
+}
+.hud-tyre-case {
+  fill: none;
+  stroke: rgba(237, 237, 237, 0.22);
+  stroke-width: 1;
+}
+/* Wear figures, just outboard of each wheel (heights match the drawing: 23.5% and 82%).
+   --fig-off = half the car's drawn width plus an 8-10 px gap. */
+.hud-tyre-fig {
+  --fig-off: 40px;
+  position: absolute;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--text);
+  transform: translateY(-50%);
+}
+.hud-tyre-fig small {
+  margin-left: 1px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.hud-tyre-fig.fl,
+.hud-tyre-fig.fr {
+  top: 23.5%;
+}
+.hud-tyre-fig.rl,
+.hud-tyre-fig.rr {
+  top: 82%;
+}
+.hud-tyre-fig.fl,
+.hud-tyre-fig.rl {
+  right: calc(50% + var(--fig-off));
+}
+.hud-tyre-fig.fr,
+.hud-tyre-fig.rr {
+  left: calc(50% + var(--fig-off));
+}
+/* The race in laps: done, this one, still to come; pit windows in blue. */
+.hud-laps {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+}
+.hud-laps i {
+  flex: 1;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background-color 320ms var(--ease-lens);
+}
+.hud-laps i.done {
+  background: rgba(237, 237, 237, 0.34);
+}
+.hud-laps i.window {
+  background: color-mix(in srgb, var(--pit-blue) 55%, transparent);
+}
+.hud-laps i.window.done,
+.hud-laps i.window.used {
+  background: color-mix(in srgb, var(--pit-blue) 28%, rgba(237, 237, 237, 0.2));
+}
+.hud-laps i.now {
+  background: var(--text);
+}
+.hud-tyres-foot {
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 320ms var(--ease-lens);
+}
+.hud-tyres-foot.open {
+  color: var(--text);
+}
+.hud-tyres-foot.call {
+  color: var(--pit-blue);
+  font-weight: 600;
+}
+
 /* --- Flags & toasts ----------------------------------------------------- */
 .hud-flag {
   position: absolute;
@@ -701,7 +931,9 @@
   left: 50%;
   bottom: 28px;
   display: flex;
-  align-items: baseline;
+  /* Centred, not baseline: on baselines the delta pill (padding under its text) pushed the row down and the words
+     sat ~5px above the middle. Every item has line-height 1, so centring the boxes centres the digits and capitals. */
+  align-items: center;
   gap: 12px;
   padding: 8px 16px;
   border-radius: 12px;
@@ -729,6 +961,7 @@
 }
 .hud-cue-word {
   font-size: 15px;
+  line-height: 1;
   font-weight: 600;
   color: var(--text-2);
 }
@@ -768,6 +1001,70 @@
 .hud-cue[data-status="over"] .hud-cue-speed small {
   color: #fff;
 }
+/* First-lap coach (Qualifying, LapOneCoach.jsx): keycaps + a word, same glass and lens motion as the corner cue,
+   sitting just above it so the two never overlap. */
+.hud-coach {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px 8px 8px;
+  border-radius: 12px;
+  background: var(--glass-hud);
+  backdrop-filter: var(--glass-hud-blur);
+  -webkit-backdrop-filter: var(--glass-hud-blur);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%) scale(0.92);
+  clip-path: inset(calc(50% - 8px) calc(50% - 8px) round 12px);
+  opacity: 0;
+  transition:
+    clip-path 320ms var(--ease-lens),
+    transform 320ms var(--ease-lens),
+    opacity 160ms ease;
+}
+.hud-coach[data-state="open"] {
+  transform: translateX(-50%) scale(1);
+  clip-path: inset(0 round 12px);
+  opacity: 1;
+}
+.hud-coach[data-state="closed"] {
+  transition-duration: 200ms;
+}
+.hud-coach-keys {
+  display: flex;
+  gap: 4px;
+}
+.hud-coach kbd {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom-width: 2px; /* a keycap, not a pill */
+  border-radius: 6px;
+}
+.hud-coach-word {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+/* Brake is the urgent one: its keys take the brake colour of the corner cue */
+.hud-coach[data-hint="brake"] kbd {
+  border-color: color-mix(in srgb, var(--negative) 70%, transparent);
+  background: color-mix(in srgb, var(--negative) 22%, transparent);
+}
+
 /* Broadcast banners: wipe in from the left (clip-path), leave quicker. */
 .hud-banner {
   position: absolute;
@@ -1009,6 +1306,15 @@
 }
 .menu-title[data-state="closed"] {
   opacity: 0;
+}
+/* Pause menu → its confirmation: the new content eases up in place of the old (no snap). */
+.menu-swap {
+  animation: menu-rise 320ms var(--ease-out) both;
+}
+.menu-swap:nth-child(2) { animation-delay: 40ms; }
+.menu-swap:nth-child(3) { animation-delay: 80ms; }
+@media (prefers-reduced-motion: reduce) {
+  .menu-swap { animation: none; }
 }
 @keyframes menu-rise {
   from {
@@ -1416,6 +1722,117 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Grand Prix debrief: the finale time as scored, then stats, pit questions, penalties. */
+.menu-finale {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  background: rgba(4, 6, 10, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+}
+.menu-finale > span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.menu-finale b {
+  font-family: var(--mono);
+  font-size: 44px;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.menu-finale p {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.menu-finale p i {
+  margin: 0 8px;
+  font-style: normal;
+  opacity: 0.6;
+}
+.menu-pen {
+  color: #ff8a80;
+}
+.menu-pits,
+.menu-penalties {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.menu-pit {
+  display: grid;
+  grid-template-columns: 8px 1fr auto 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(4, 6, 10, 0.26);
+  animation: menu-rise 360ms var(--ease-out) both;
+  animation-delay: calc(360ms + var(--i, 0) * 60ms);
+}
+.menu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.menu-dot.good {
+  background: var(--positive);
+}
+.menu-dot.part {
+  background: var(--yellow);
+}
+.menu-dot.bad {
+  background: var(--negative);
+}
+.menu-pit-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-pit-name small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.menu-pit b {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.menu-pit em {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-style: normal;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.menu-penalties div {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.menu-penalties b {
+  font-family: var(--mono);
+  font-weight: 500;
+}
+
 /* --- Loader: controls + tips, then frosted glass over the live circuit ------ */
 .loader {
   z-index: 10;
@@ -1481,7 +1898,7 @@
   margin: 0;
   font-size: 64px;
   font-weight: 600;
-  line-height: 0.92;
+  line-height: 1.05;
   letter-spacing: -0.025em;
 }
 .ld-controls {
@@ -1680,11 +2097,621 @@
     width: 120px;
     height: 120px;
   }
+  /* Small screens: same height as the map; the car and its figures only. */
+  .hud-tyres {
+    left: 156px;
+    width: 152px;
+    height: 120px;
+    gap: 4px;
+    padding: 8px 12px;
+  }
+  .hud-laps,
+  .hud-tyres-foot {
+    display: none;
+  }
+  .hud-tyre-fig {
+    --fig-off: 30px;
+    font-size: 12px;
+  }
   .menu-title {
     padding: 16px;
     background: rgba(5, 7, 10, 0.7);
   }
   .menu-results {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ==========================================================================
+   Pit lane (Grand Prix): stops in the timing tower, pit flags, pit lane on the map
+   ========================================================================== */
+.hud-stops {
+  font-family: var(--mono);
+  color: var(--yellow);
+}
+.hud-stops.done {
+  color: var(--positive);
+}
+/* "Box, box" sits above the track-limits flag; the limiter / box distance under it. */
+.hud-flag.pit {
+  top: 24px;
+}
+.hud-flag.limiter {
+  top: 116px;
+}
+.hud-flag.box {
+  top: 162px;
+}
+.hud-flag.limiter b,
+.hud-flag.box b {
+  font-family: var(--mono);
+  font-weight: 500;
+  margin-left: 4px;
+}
+.hud-map-pit {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 0.9;
+  stroke-dasharray: 1.4 1;
+  opacity: 0.8;
+}
+.hud-map-box {
+  fill: var(--yellow);
+}
+.hud-round-clock.low {
+  color: var(--yellow);
+}
+.hud-round-clock.out {
+  color: var(--negative);
+}
+
+/* The title card (all the settings + controls) is taller than the other cards: shrink it
+   further on short screens so the whole card always fits (--title-scale, set in RacingGame). */
+.menu-title .lens-card {
+  zoom: min(var(--menu-scale, 1), var(--title-scale, 1));
+}
+/* Ghost NPC cars on the minimap: muted, the player's dot stays red on top. */
+.hud-map-npc {
+  fill: var(--text-2);
+  stroke: rgba(7, 9, 13, 0.6);
+  stroke-width: 0.6;
+}
+
+/* Driving: no mouse pointer over the track (hud/useHideCursor.js); moving the mouse brings it back. */
+.race-cursor-hidden,
+.race-cursor-hidden * {
+  cursor: none !important;
+}
+
+/* --- Lobby finale ------------------------------------------------------------
+   Race order tower (Hud.jsx OrderTower): under the sector panel on the right. Same glass as the timing tower;
+   numbers set like the timing screen (mono, tabular). Your row is lifted with a light band. */
+.hud-order {
+  position: absolute;
+  top: 156px;
+  right: 24px;
+  width: 300px;
+  overflow: hidden;
+  background: var(--glass-hud);
+  backdrop-filter: var(--glass-hud-blur);
+  -webkit-backdrop-filter: var(--glass-hud-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: 10px;
+  box-shadow: var(--glass-highlight), 0 16px 40px rgba(0, 0, 0, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+/* In the timing tower (players' HUD): a section of the tower, like the lap list it replaces. */
+.hud-order.inline {
+  position: static;
+  width: auto;
+  overflow: visible;
+  background: rgba(0, 0, 0, 0.12);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  box-shadow: none;
+}
+.hud-order.inline li {
+  padding: 0 16px;
+}
+.hud-order.hud-enter-right {
+  animation-delay: 90ms;
+}
+.hud-order-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+}
+.hud-order-head small {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+.hud-order ol {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.hud-order li {
+  display: grid;
+  grid-template-columns: 22px 12px minmax(0, 1fr) 48px 34px auto;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 14px;
+  color: var(--text);
+  transition: background-color 320ms var(--ease-lens), opacity 320ms var(--ease-lens);
+}
+.hud-order li.you {
+  background: rgba(255, 255, 255, 0.08);
+}
+.hud-order li.lost {
+  opacity: 0.45;
+}
+.hud-order-pos {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.hud-order li.you .hud-order-pos {
+  color: #fff;
+}
+.hud-order-swatch {
+  width: 10px;
+  height: 18px;
+  border-radius: 3px;
+  border-right: 3px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.hud-order-name {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hud-order-gap,
+.hud-order-pen {
+  font-family: var(--mono);
+  font-size: 13px;
+  text-align: right;
+  color: var(--text-2);
+}
+.hud-order-pen {
+  color: var(--negative);
+}
+.hud-order-gap em.pit {
+  font-family: var(--font);
+  font-style: normal;
+  font-weight: 600;
+  color: var(--blue);
+}
+.hud-order-stops {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  min-width: 18px;
+}
+.hud-order-stops i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.6px solid #4a8cf0;
+}
+.hud-order-stops i.done {
+  background: #4a8cf0;
+}
+/* Race control: a message on the glass, a penalty in the loss colour, both under the pit banners. */
+.hud-flag.rc {
+  top: 208px;
+}
+.hud-flag.rc small {
+  margin-right: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.hud-flag.rc-pen {
+  top: 254px;
+}
+/* Lobby finale: time to lights out, under the start lights and on the title card. */
+.lights-wait {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+.menu-lights b {
+  font-family: var(--mono);
+  font-weight: 500;
+  color: #fff;
+}
+
+/* --- Projector Watch view (SpectatorView.jsx) ---------------------------------
+   The race broadcast: order tower top left (the HUD's tower, a little larger), the lower third for the car on
+   screen, race control's line, and a key hint that fades away when nobody's touching the laptop. */
+.bc-overlay {
+  z-index: 5;
+}
+.bc-tower {
+  top: 24px;
+  left: 24px;
+  right: auto;
+  width: 330px;
+}
+.bc-tower li {
+  height: 34px;
+  font-size: 15px;
+}
+.bc-tower .hud-tower-head {
+  padding: 0 14px 0 0;
+}
+/* The timing tower (SpectatorView TimingTower): 7 s of times, 8 s of sectors, paged when the field doesn't fit.
+   Rows sit at fixed slots (translateY by --i) so a change of position glides; the right-hand block swaps its column
+   set in place (the old set drifts out left, the new one lights up left to right, row by row); a page change folds
+   the rows out top-down, the tower's height glides to the new page, and the new rows rise in. */
+.bc-tower.tt {
+  --tt-row: 34px;
+  --tt-block: 176px;
+  width: 420px;
+}
+.tt-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--tt-block);
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tt-pages {
+  display: flex;
+  gap: 5px;
+}
+.tt-pages i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background-color 420ms var(--ease-lens);
+}
+.tt-pages i.on {
+  background: #fff;
+}
+.tt ol {
+  position: relative;
+  box-sizing: content-box;
+  height: calc(var(--rows) * var(--tt-row));
+  transition: height 360ms var(--ease-lens);
+}
+.bc-tower.tt li {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  display: block;
+  height: var(--tt-row);
+  padding: 0;
+  transform: translateY(calc(var(--i) * var(--tt-row)));
+  transition: transform 520ms var(--ease-lens), background-color 320ms var(--ease-lens), opacity 320ms var(--ease-lens), filter 320ms var(--ease-lens);
+}
+.bc-tower.tt li.hazed {
+  opacity: 0.5;
+  filter: saturate(0.4);
+}
+.tt-row {
+  display: grid;
+  grid-template-columns: 22px 12px minmax(0, 1fr) var(--tt-block);
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 14px;
+  animation: tt-row-in 360ms var(--ease-lens) calc(var(--i) * 25ms) backwards;
+}
+.tt ol.leaving .tt-row {
+  animation: tt-row-out 160ms var(--ease-lens) calc(var(--i) * 12ms) forwards;
+}
+@keyframes tt-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes tt-row-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.tt-block {
+  display: grid;
+  width: var(--tt-block);
+}
+.tt-set {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px;
+  text-align: right;
+}
+.tt.gp .tt-set.times {
+  grid-template-columns: 64px 44px minmax(0, 1fr);
+}
+.tt.quali .tt-set.times {
+  grid-template-columns: minmax(0, 1fr) 72px;
+}
+.tt-set.in .tt-cell {
+  animation: tt-cell-in 320ms var(--ease-lens) calc(var(--i, 0) * 15ms + var(--c, 0) * 30ms + 80ms) backwards;
+}
+.tt-set.out .tt-cell {
+  animation: tt-cell-out 200ms var(--ease-lens) forwards;
+}
+@keyframes tt-cell-in {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+}
+@keyframes tt-cell-out {
+  to {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.tt-cell {
+  min-width: 0;
+  white-space: nowrap;
+}
+.tt-best,
+.tt-sec {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.tt-best {
+  font-weight: 500;
+  color: var(--text);
+}
+/* Sector colours like F1 timing. A sector that just landed lights up (keyed on its time); the last lap's sectors
+   dim once the next lap's first sector is in; a deleted lap's are struck through. */
+.tt-sec-v {
+  display: inline-block;
+  animation: tt-sec-light 420ms var(--ease-lens) both;
+}
+@keyframes tt-sec-light {
+  from {
+    opacity: 0;
+    filter: brightness(1.8);
+  }
+}
+.tt-sec.purple,
+.bc-sec.purple {
+  color: var(--purple);
+}
+.tt-sec.green,
+.bc-sec.green {
+  color: var(--positive);
+}
+.tt-sec.yellow,
+.bc-sec.yellow {
+  color: var(--yellow);
+}
+.tt-sec.muted,
+.bc-sec.muted {
+  color: var(--muted);
+}
+.tt-sec,
+.bc-sec {
+  transition: opacity 420ms var(--ease-lens), color 420ms var(--ease-lens);
+}
+.tt-sec.stale,
+.bc-sec.stale {
+  opacity: 0.45;
+}
+.tt-sec.deleted .tt-sec-v,
+.bc-sec.deleted .tt-sec-v {
+  text-decoration: line-through;
+}
+.bc-lower-sectors {
+  display: flex;
+  gap: 18px;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--text-2);
+}
+.bc-sec small {
+  margin-right: 6px;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tt-row,
+  .tt ol.leaving .tt-row,
+  .tt-set.in .tt-cell,
+  .tt-set.out .tt-cell,
+  .tt-sec-v {
+    animation-name: tt-fade;
+    animation-delay: 0ms;
+  }
+  .bc-tower.tt li,
+  .tt ol {
+    transition-duration: 1ms;
+  }
+}
+@keyframes tt-fade {
+  from {
+    opacity: 0;
+  }
+}
+.bc-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6);
+}
+.bc-lower {
+  position: absolute;
+  left: 24px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 360px;
+  padding: 14px 24px 14px 14px;
+  background: var(--glass-hud);
+  backdrop-filter: var(--glass-hud-blur);
+  -webkit-backdrop-filter: var(--glass-hud-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: 10px;
+  box-shadow: var(--glass-highlight), 0 16px 40px rgba(0, 0, 0, 0.3);
+  animation: bc-lower-in 520ms var(--ease-lens) both;
+}
+@keyframes bc-lower-in {
+  from {
+    clip-path: inset(0 100% 0 0 round 10px);
+    transform: translateX(-10px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 10px);
+  }
+}
+.bc-lower-swatch {
+  align-self: stretch;
+  width: 10px;
+  border-radius: 4px;
+  border-right: 4px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+.bc-lower-pos {
+  font-family: var(--mono);
+  font-size: 30px;
+  font-weight: 500;
+  color: #fff;
+}
+.bc-lower-name {
+  display: block;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #fff;
+}
+.bc-lower-line {
+  display: flex;
+  gap: 14px;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--text-2);
+}
+.bc-lower-line .pen {
+  color: var(--negative);
+}
+.bc-msg {
+  top: 24px;
+}
+.bc-hint {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 600ms var(--ease-lens);
+}
+.bc-hint.on {
+  opacity: 1;
+}
+.bc-hint kbd {
+  margin-right: 4px;
+  padding: 1px 6px;
+  font-family: var(--mono);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+}
+/* The GiTogether stinger (SpectatorView Stinger): the cut happens behind it at the midpoint (320 ms of 640). */
+.bc-stinger {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.bc-stinger-band {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 0 calc(100% - 10px), var(--red) calc(100% - 10px)),
+    linear-gradient(180deg, rgba(18, 22, 30, 0.97), rgba(8, 10, 14, 0.98));
+  animation: bc-stinger-band 640ms var(--ease-lens) both;
+}
+@keyframes bc-stinger-band {
+  0% {
+    clip-path: inset(0 0 0 100%);
+  }
+  42%,
+  58% {
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+.bc-stinger-logo {
+  position: relative;
+  width: min(22vmin, 220px);
+  height: auto;
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.5));
+  animation: bc-stinger-logo 640ms var(--ease-lens) both;
+}
+@keyframes bc-stinger-logo {
+  0% {
+    opacity: 0;
+    transform: translateX(28vw) rotate(-14deg) scale(0.82);
+  }
+  42% {
+    opacity: 1;
+    transform: translateX(0) rotate(0) scale(1);
+  }
+  58% {
+    opacity: 1;
+    transform: translateX(0) rotate(0) scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-28vw) rotate(10deg) scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bc-stinger-band,
+  .bc-stinger-logo {
+    animation-duration: 1ms;
   }
 }
